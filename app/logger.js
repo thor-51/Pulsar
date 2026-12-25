@@ -17,9 +17,7 @@ function createLogger(service = 'app') {
     format: combine(
       timestamp({ format: 'YYYY-MM-DDTHH:mm:ss.SSSZ' }),
       errors({ stack: true }),
-      isDev
-        ? combine(colorize(), devFormat)
-        : json()
+      isDev ? combine(colorize(), devFormat) : json()
     ),
     transports: [new transports.Console()],
     exitOnError: false,
