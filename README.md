@@ -1,8 +1,8 @@
-# 📊 Real-Time Observability Platform
+# 📊 Pulsar: Real-Time Observability Platform
 
 A production-grade monitoring, logging, and alerting stack for Node.js applications built with **Grafana**, **Prometheus**, **Loki**, **Alertmanager**, and **Docker Compose**.
 
-![CI](https://github.com/thor-51/Real-Time-Observability-Platform/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/thor-51/Pulsar/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 ![Node.js](https://img.shields.io/badge/node.js-20.x-green)
 ![Docker](https://img.shields.io/badge/docker-compose-blue)
@@ -85,8 +85,8 @@ Pre-configured rules for:
 ### Setup
 
 ```bash
-git clone https://github.com/thor-51/Real-Time-Observability-Platform.git
-cd Real-Time-Observability-Platform
+git clone https://github.com/thor-51/Pulsar.git
+cd Pulsar
 
 # Copy and (optionally) edit env vars
 cp .env.example .env
@@ -115,7 +115,7 @@ docker compose logs -f app
 ## 📂 Project Structure
 
 ```
-Real-Time-Observability-Platform/
+Pulsar/
 ├── app/
 │   ├── index.js              # Express app, routes, metrics middleware
 │   ├── logger.js             # Winston structured logger

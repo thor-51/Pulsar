@@ -8,6 +8,8 @@ on:
 jobs:
   conventional-commits:
     name: Commit Message Format
+    # Dependabot writes its own commit messages
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,17 +49,19 @@ jobs:
       - name: Validate prometheus config
         run: |
           docker run --rm \
+            --entrypoint promtool \
             -v ${{ github.workspace }}/prometheus.yml:/etc/prometheus/prometheus.yml:ro \
             -v ${{ github.workspace }}/alerts.yml:/etc/prometheus/alerts.yml:ro \
             prom/prometheus:v2.51.2 \
-            promtool check config /etc/prometheus/prometheus.yml
+            check config /etc/prometheus/prometheus.yml
 
       - name: Validate alert rules
         run: |
           docker run --rm \
+            --entrypoint promtool \
             -v ${{ github.workspace }}/alerts.yml:/etc/prometheus/alerts.yml:ro \
             prom/prometheus:v2.51.2 \
-            promtool check rules /etc/prometheus/alerts.yml
+            check rules /etc/prometheus/alerts.yml
 
       - name: Validate Grafana dashboard JSON
         run: |
