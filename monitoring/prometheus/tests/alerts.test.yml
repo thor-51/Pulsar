@@ -1,0 +1,147 @@
+# Runs the production rules against simulated hours of traffic:
+#   promtool test rules monitoring/prometheus/tests/alerts.test.yml
+rule_files: [../rules/pulsar.yml]
+evaluation_interval: 15s
+
+tests:
+  - name: stays silent on healthy traffic
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+150x1440'
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="500"}'
+        values: '0+0x1440'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 6h
+        exp_samples: []
+
+  - name: pages for a 10% error rate within 15 minutes
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+150x240 36135+135x240'
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="500"}'
+        values: '0+0x240 15+15x240'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h5m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h15m
+        exp_samples:
+          - labels: '{alertname="AvailabilityBudgetBurn", severity="page", service="orders"}'
+            value: 1
+
+  - name: ignores a one-minute blip
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+150x240 36075+75x3 36450+150x240'
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="500"}'
+        values: '0+0x240 75+75x3 300+0x240'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h1m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h3m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h10m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h40m
+        exp_samples: []
+
+  - name: opens a ticket, not a page, for a slow leak of 0.8% errors
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+1488x1920'
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="500"}'
+        values: '0+12x1920'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 7h
+        exp_samples:
+          - labels: '{alertname="AvailabilityBudgetBurn", severity="ticket", service="orders"}'
+            value: 1
+
+  - name: ignores failures when there is almost no traffic
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="500"}'
+        values: '0+0.1x480'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h30m
+        exp_samples: []
+
+  - name: ignores clients that hang up
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+100x480'
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="499"}'
+        values: '0+50x480'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h30m
+        exp_samples: []
+
+  - name: pages when 20% of requests are slow
+    interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="pulsar",service="orders",route="/orders",method="POST",status_code="201"}'
+        values: '0+150x480'
+      - series: 'http_request_duration_seconds_bucket{job="pulsar",service="orders",route="/orders",method="POST",le="0.3"}'
+        values: '0+120x480'
+      - series: 'http_request_duration_seconds_count{job="pulsar",service="orders",route="/orders",method="POST"}'
+        values: '0+150x480'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 1h30m
+        exp_samples:
+          - labels: '{alertname="LatencyBudgetBurn", severity="page", service="orders"}'
+            value: 1
+          - labels: '{alertname="LatencyBudgetBurn", severity="ticket", service="orders"}'
+            value: 1
+
+  - name: reports a dead service after a minute, but not a quick restart
+    interval: 15s
+    input_series:
+      - series: 'up{job="pulsar",service="orders"}'
+        values: '1x40 0 0 1x40 0x40'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 10m45s
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 21m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 22m30s
+        exp_samples:
+          - labels: '{alertname="ServiceDown", severity="page", service="orders"}'
+            value: 1
+
+  - name: warns before the heap runs out
+    interval: 15s
+    input_series:
+      - series: 'nodejs_heap_size_used_bytes{job="pulsar",service="orders"}'
+        values: '50x40 85x40'
+      - series: 'pulsar_heap_limit_bytes{job="pulsar",service="orders"}'
+        values: '100x80'
+    promql_expr_test:
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 10m
+        exp_samples: []
+      - expr: count by (alertname, severity, service) (ALERTS{alertstate="firing",alertname!="Heartbeat"})
+        eval_time: 13m
+        exp_samples:
+          - labels: '{alertname="HeapNearLimit", severity="ticket", service="orders"}'
+            value: 1

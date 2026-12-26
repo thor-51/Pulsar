@@ -1,0 +1,6 @@
+{
+  "objectives": {
+    "availability": { "target": 0.999 },
+    "latency": { "target": 0.99, "thresholdSeconds": 0.3 }
+  }
+}
