@@ -36,36 +36,3 @@ jobs:
           if [ "$LINES" -gt 800 ]; then
             echo "⚠️  This PR changes $LINES lines. Consider splitting it into smaller PRs."
           fi
-
-  validate-configs:
-    name: Validate Config Files
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate docker-compose
-        run: docker compose config --quiet
-
-      - name: Validate prometheus config
-        run: |
-          docker run --rm \
-            --entrypoint promtool \
-            -v ${{ github.workspace }}/prometheus.yml:/etc/prometheus/prometheus.yml:ro \
-            -v ${{ github.workspace }}/alerts.yml:/etc/prometheus/alerts.yml:ro \
-            prom/prometheus:v2.51.2 \
-            check config /etc/prometheus/prometheus.yml
-
-      - name: Validate alert rules
-        run: |
-          docker run --rm \
-            --entrypoint promtool \
-            -v ${{ github.workspace }}/alerts.yml:/etc/prometheus/alerts.yml:ro \
-            prom/prometheus:v2.51.2 \
-            check rules /etc/prometheus/alerts.yml
-
-      - name: Validate Grafana dashboard JSON
-        run: |
-          for f in grafana/dashboards/*.json; do
-            echo "Validating $f..."
-            node -e "JSON.parse(require('fs').readFileSync('$f','utf8')); console.log('✅ Valid JSON')"
-          done

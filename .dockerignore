@@ -1,0 +1,8 @@
+node_modules
+.git
+coverage
+chaos
+monitoring
+tests
+docs
+.env

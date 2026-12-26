@@ -1,0 +1,23 @@
+# Adds failure injection and second-long alert windows. For testing only:
+#   docker compose -f docker-compose.yml -f docker-compose.chaos.yml up -d --build --wait
+x-chaos: &chaos
+  environment:
+    FAULTS_ENABLED: 'true'
+    NODE_OPTIONS: --max-old-space-size=128 --max-semi-space-size=2 # small enough to fill in seconds
+
+services:
+  gateway:
+    <<: *chaos
+  orders:
+    <<: *chaos
+  inventory:
+    <<: *chaos
+
+  # Compose merges volumes by container path, so these replace the production files.
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus/prometheus.chaos.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules-chaos:/etc/prometheus/rules:ro
+  alertmanager:
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.chaos.yml:/etc/alertmanager/alertmanager.yml:ro

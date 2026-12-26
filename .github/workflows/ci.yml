@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,87 +20,71 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Use Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run ESLint
-        run: npm run lint
-
-      - name: Check formatting (Prettier)
-        run: npm run format:check
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - name: Generated rules and dashboards are up to date
+        run: npm run generate:check
 
   test:
     name: Test & Coverage
     runs-on: ubuntu-latest
-    needs: lint
     steps:
       - uses: actions/checkout@v4
-
-      - name: Use Node.js 20
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests with coverage
-        run: npm test -- --coverage --coverageReporters=lcov --coverageReporters=text --coverageReporters=json-summary
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./coverage/lcov.info
-          fail_ci_if_error: false
-
-      - name: Enforce coverage threshold
-        run: |
-          COVERAGE=$(cat coverage/coverage-summary.json | node -e "
-            const d = JSON.parse(require('fs').readFileSync('/dev/stdin','utf8'));
-            console.log(d.total.lines.pct);
-          ")
-          echo "Line coverage: $COVERAGE%"
-          node -e "if ($COVERAGE < 70) { console.error('Coverage below 70%'); process.exit(1); }"
-
-  docker:
-    name: Build & Validate Docker
+  alerts:
+    name: Alert Rules (simulated time)
     runs-on: ubuntu-latest
-    needs: test
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: false
-          load: true   # Make the image available to the smoke test
-          tags: observability-platform:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Validate docker-compose config
-        run: docker compose config --quiet
-
-      - name: Smoke test container
+      - name: Check configs and run the alert tests
         run: |
-          docker run -d --name smoke -p 8000:8000 \
-            -e NODE_ENV=production \
-            -e LOKI_HOST=localhost \
-            observability-platform:${{ github.sha }}
-          sleep 5
-          curl -sf http://localhost:8000/health | grep -q '"status":"healthy"'
-          curl -sf http://localhost:8000/ready
-          curl -sf http://localhost:8000/metrics | grep -q 'nodejs_'
-          docker stop smoke
+          promtool() {
+            docker run --rm -v "$PWD/monitoring/prometheus:/work:ro" -w /work \
+              --entrypoint promtool prom/prometheus:v2.51.2 "$@"
+          }
+          promtool check rules rules/pulsar.yml rules-chaos/pulsar.yml
+          promtool test rules tests/alerts.test.yml
+          docker run --rm -v "$PWD/monitoring/alertmanager:/work:ro" --entrypoint amtool \
+            prom/alertmanager:v0.27.0 check-config /work/alertmanager.yml /work/alertmanager.chaos.yml
+
+  chaos:
+    name: Chaos (real stack)
+    runs-on: ubuntu-latest
+    needs: [lint, test, alerts]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Check both Compose setups
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.chaos.yml config --quiet
+      - name: Start the stack
+        run: npm run chaos:up
+      - name: Break it seven ways
+        run: mkdir -p chaos/results && npm run -s chaos > chaos/results/report.md
+      - name: Publish the report
+        if: always()
+        run: cat chaos/results/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Keep all container logs
+        if: failure()
+        run: mkdir -p chaos/results && docker compose logs --no-color --timestamps > chaos/results/containers.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chaos-report
+          path: chaos/results/
+          if-no-files-found: ignore

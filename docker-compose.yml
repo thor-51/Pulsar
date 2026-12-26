@@ -1,125 +1,115 @@
-version: '3.9'
+name: pulsar
 
-networks:
-  observability:
-    driver: bridge
-
-volumes:
-  prometheus_data:
-  grafana_data:
-  loki_data:
+x-service: &service
+  image: pulsar:local
+  build: .
+  restart: unless-stopped
+  environment: &environment
+    NODE_ENV: production
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    LOKI_URL: http://loki:3100
+    OTLP_URL: http://tempo:4318
+    TEMPO_URL: http://tempo:3200
+    ORDERS_URL: http://orders:8001
+    INVENTORY_URL: http://inventory:8002
 
 services:
-  # ── Node.js Application ───────────────────────────────────────────────────
-  app:
-    build: .
-    container_name: obs_app
-    restart: unless-stopped
-    ports:
-      - "${APP_PORT:-8000}:8000"
-    environment:
-      NODE_ENV: ${NODE_ENV:-production}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-      LOKI_HOST: loki
-      LOKI_PORT: 3100
-      APP_NAME: observability-platform
-    networks:
-      - observability
-    depends_on:
-      - loki
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
-      interval: 15s
-      timeout: 5s
+  gateway:
+    <<: *service
+    command: [gateway]
+    ports: ['127.0.0.1:${GATEWAY_PORT:-8000}:8000']
+    depends_on: [orders]
+    healthcheck: &healthcheck
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8000/ready || exit 1']
+      interval: 10s
+      timeout: 3s
       retries: 3
       start_period: 10s
 
-  # ── Prometheus ────────────────────────────────────────────────────────────
+  orders:
+    <<: *service
+    command: [orders]
+    ports: ['127.0.0.1:${ORDERS_PORT:-8001}:8001']
+    depends_on: [inventory]
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8001/ready || exit 1']
+
+  inventory:
+    <<: *service
+    command: [inventory]
+    ports: ['127.0.0.1:${INVENTORY_PORT:-8002}:8002']
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8002/ready || exit 1']
+
+  incidents:
+    <<: *service
+    command: [incidents]
+    ports: ['127.0.0.1:${INCIDENTS_PORT:-8080}:8080']
+    healthcheck:
+      <<: *healthcheck
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8080/ready || exit 1']
+
   prometheus:
     image: prom/prometheus:v2.51.2
-    container_name: obs_prometheus
     restart: unless-stopped
-    ports:
-      - "${PROMETHEUS_PORT:-9090}:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
-      - prometheus_data:/prometheus
+    ports: ['127.0.0.1:${PROMETHEUS_PORT:-9090}:9090']
     command:
-      - '--config.file=/etc/prometheus/prometheus.yml'
-      - '--storage.tsdb.path=/prometheus'
-      - '--storage.tsdb.retention.time=15d'
-      - '--web.enable-lifecycle'
-      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
-      - '--web.console.templates=/usr/share/prometheus/consoles'
-    networks:
-      - observability
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/healthy"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus:/prometheus
 
-  # ── Loki ──────────────────────────────────────────────────────────────────
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    restart: unless-stopped
+    ports: ['127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093']
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
   loki:
     image: grafana/loki:2.9.6
-    container_name: obs_loki
     restart: unless-stopped
-    ports:
-      - "${LOKI_PORT:-3100}:3100"
+    ports: ['127.0.0.1:${LOKI_PORT:-3100}:3100']
+    command: [-config.file=/etc/loki/loki.yml]
     volumes:
-      - ./loki-config.yml:/etc/loki/local-config.yaml:ro
-      - loki_data:/loki
-    command: -config.file=/etc/loki/local-config.yaml
-    networks:
-      - observability
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3100/ready"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki:/loki
 
-  # ── Grafana ───────────────────────────────────────────────────────────────
+  tempo:
+    image: grafana/tempo:2.4.2
+    restart: unless-stopped
+    ports: ['127.0.0.1:${TEMPO_PORT:-3200}:3200']
+    command: [-config.file=/etc/tempo/tempo.yml]
+    volumes:
+      - ./monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo:/var/tempo
+
   grafana:
     image: grafana/grafana:10.4.2
-    container_name: obs_grafana
     restart: unless-stopped
-    ports:
-      - "${GRAFANA_PORT:-3000}:3000"
+    ports: ['127.0.0.1:${GRAFANA_PORT:-3000}:3000']
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: 'false'
       GF_LOG_LEVEL: warn
-      GF_ALERTING_ENABLED: 'true'
     volumes:
-      - grafana_data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
-    networks:
-      - observability
-    depends_on:
-      - prometheus
-      - loki
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus, loki, tempo]
 
-  # ── Alertmanager ──────────────────────────────────────────────────────────
-  alertmanager:
-    image: prom/alertmanager:v0.27.0
-    container_name: obs_alertmanager
-    restart: unless-stopped
-    ports:
-      - "${ALERTMANAGER_PORT:-9093}:9093"
-    volumes:
-      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-    command:
-      - '--config.file=/etc/alertmanager/alertmanager.yml'
-      - '--storage.path=/alertmanager'
-    networks:
-      - observability
+volumes:
+  prometheus:
+  loki:
+  tempo:
+  grafana:
