@@ -16,13 +16,13 @@ Most monitoring is only tested by the first real outage. Pulsar runs three small
 
 | Failure injected | Alerts that must fire | First alert | Culprit named |
 |---|---|---|---|
-| Inventory returns errors | error budget on all three services | 8.4 s | inventory |
+| Inventory returns errors | error budget on all three services | 6.6 s | inventory |
 | Inventory gets slow | latency budget on all three services | 7.6 s | inventory |
-| Orders gets slow | latency budget on gateway and orders, *not* inventory | 7.8 s | orders |
-| Orders goes down | service down, error budget on gateway | 5.9 s | orders |
-| Orders blocks its event loop | event loop blocked, latency budget on gateway | 9.7 s | orders |
-| Inventory leaks memory | heap near limit, before it crashes | 7.7 s | – |
-| Loki goes down | log shipping failing, *no* impact on requests | 5.9 s | – |
+| Orders gets slow | latency budget on gateway and orders, *not* inventory | 7.6 s | orders |
+| Orders goes down | service down, error budget on gateway | 7.6 s | orders |
+| Orders blocks its event loop | event loop blocked, latency budget on gateway | 10 s | orders |
+| Inventory leaks memory | heap near limit, before it crashes | 8 s | – |
+| Loki goes down | log shipping failing, *no* impact on requests | 6 s | – |
 
 These times are from one local run with alert windows shortened from hours to seconds. The production windows are tested separately, in [simulated time](monitoring/prometheus/tests/alerts.test.yml): a 10% error rate pages within 15 minutes, and a one-minute blip doesn't.
 
@@ -66,7 +66,7 @@ Grafana is at [localhost:3000](http://localhost:3000) (admin / admin), with two 
 
 ### Break it
 
-This also needs Node.js 20 or newer. A full run takes about 5 minutes, plus image downloads.
+This also needs Node.js 20.18 or newer. A full run takes about 5 minutes, plus image downloads.
 
 ```bash
 docker compose down
@@ -91,6 +91,7 @@ The `/faults` endpoint only exists in chaos mode, and every setting has an upper
 - **A memory alert can be too late to matter.** The first version waited for 80% of V8's reported heap limit. In a small container that limit includes space the leak can't use, so the process died before the alert fired. The chaos setup now shrinks that space.
 - **Percentiles hide a blocked event loop.** While the loop was stuck for 700 ms at a time, p99 lag stayed under the alert threshold. The alert uses the maximum instead.
 - **Retry back-off can make an alert flap.** Counting failed log pushes went quiet between retries, so the alert kept resolving during the outage. It now watches whether the last push worked.
+- **One dead service can cut you off from the healthy ones.** This only appeared with real containers in CI. When orders stopped, each waiting request started its own DNS lookup, and they hung. Node resolves names on four threads, so the gateway soon couldn't even find Loki. [Lookups are now shared](src/dns.js).
 - **The newest evidence isn't ready yet.** Diagnosis first looked up requests whose traces hadn't been exported, and found nothing. It now skips the last three seconds.
 
 ## Limits
