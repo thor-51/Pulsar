@@ -1,4 +1,4 @@
-# Pulsar
+| [Pulsar](https://github.com/thor-51/Pulsar) | Observability stack that injects 7 failures into itself in CI, then checks that the right alerts fire and the right service is blamed | Node.js, OpenTelemetry, Prometheus, Loki, Tempo |
 
 [![CI](https://github.com/thor-51/Pulsar/actions/workflows/ci.yml/badge.svg)](https://github.com/thor-51/Pulsar/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
