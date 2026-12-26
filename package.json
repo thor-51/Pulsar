@@ -1,50 +1,75 @@
 {
-  "name": "real-time-observability-platform",
-  "version": "1.0.0",
-  "description": "Production-grade observability stack: Node.js + Prometheus + Loki + Grafana + Docker",
-  "main": "app/index.js",
+  "name": "pulsar",
+  "version": "2.0.0",
+  "description": "Observability platform that breaks itself on purpose and proves its alerts catch it",
+  "main": "src/start.js",
   "scripts": {
-    "start": "node app/index.js",
-    "dev": "nodemon app/index.js",
+    "start": "docker compose up -d --build --wait",
+    "stop": "docker compose down",
+    "chaos:up": "docker compose -f docker-compose.yml -f docker-compose.chaos.yml up -d --build --wait",
+    "chaos": "node chaos/run.js",
+    "chaos:down": "docker compose -f docker-compose.yml -f docker-compose.chaos.yml down -v",
+    "generate": "node monitoring/generate.js",
+    "generate:check": "node monitoring/generate.js --check",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "lint": "eslint 'app/**/*.js' 'tests/**/*.js'",
-    "lint:fix": "eslint 'app/**/*.js' 'tests/**/*.js' --fix",
-    "format": "prettier --write 'app/**/*.js' 'tests/**/*.js'",
-    "format:check": "prettier --check 'app/**/*.js' 'tests/**/*.js'",
-    "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down",
-    "docker:logs": "docker compose logs -f",
-    "docker:build": "docker compose build --no-cache"
+    "lint": "eslint '{src,monitoring,chaos,tests}/**/*.js'",
+    "lint:fix": "eslint '{src,monitoring,chaos,tests}/**/*.js' --fix",
+    "format": "prettier --write '{src,monitoring,chaos,tests}/**/*.js'",
+    "format:check": "prettier --check '{src,monitoring,chaos,tests}/**/*.js'"
   },
   "jest": {
     "testEnvironment": "node",
     "coverageThreshold": {
       "global": {
-        "lines": 70,
-        "functions": 70,
-        "branches": 60
+        "lines": 85,
+        "functions": 85,
+        "branches": 75
       }
     },
-    "coveragePathIgnorePatterns": ["/node_modules/"]
+    "coveragePathIgnorePatterns": [
+      "/node_modules/"
+    ],
+    "collectCoverageFrom": [
+      "src/**/*.js",
+      "!src/start.js",
+      "!src/telemetry/tracing.js"
+    ]
   },
-  "keywords": ["observability", "prometheus", "grafana", "loki", "monitoring", "nodejs"],
+  "keywords": [
+    "observability",
+    "slo",
+    "chaos-engineering",
+    "distributed-tracing",
+    "opentelemetry",
+    "prometheus",
+    "grafana",
+    "loki",
+    "tempo"
+  ],
   "author": "Aryan Vatsal",
   "license": "MIT",
   "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/instrumentation-express": "^0.75.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-undici": "^0.37.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/sdk-trace": "^3.2.0",
     "express": "^4.22.3",
     "prom-client": "^15.1.0",
-    "winston": "^3.11.0"
+    "winston": "^3.11.0",
+    "winston-transport": "^4.9.0"
   },
   "devDependencies": {
     "@commitlint/config-conventional": "^19.2.2",
     "eslint": "^8.57.0",
     "jest": "^29.7.0",
-    "nodemon": "^3.0.3",
     "prettier": "^3.9.1",
     "supertest": "^6.3.4"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   }
 }
