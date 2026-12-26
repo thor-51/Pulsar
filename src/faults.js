@@ -3,79 +3,88 @@
 const v8 = require('v8');
 const express = require('express');
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const inRange = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+const MAX_DELAY_MS = 10000;
 
-function blockFor(ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    // Deliberately hold the event loop.
-  }
+const sleep = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms < MAX_DELAY_MS ? ms : MAX_DELAY_MS);
+  });
+
+/**
+ * Ways to break a service on purpose. Each takes one number with a hard upper limit.
+ * `start` begins a background fault and returns a function that ends it.
+ */
+const KINDS = new Map([
+  ['errors', { setting: 'rate', min: 0, max: 1 }],
+  ['latency', { setting: 'ms', min: 1, max: MAX_DELAY_MS }],
+  ['block', { setting: 'ms', min: 1, max: 2000, start: blockRepeatedly }],
+  ['leak', { setting: 'target', min: 0.1, max: 0.95, start: leakUpTo }],
+]);
+
+function blockRepeatedly(ms) {
+  // Blocks half of the time, so the service is badly slowed but never completely stuck.
+  const tick = () => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      // Deliberately hold the event loop.
+    }
+  };
+  const timer = setInterval(tick, ms * 2);
+  return () => clearInterval(timer);
 }
 
-/** Ways to break a service on purpose. Every setting has a hard upper limit. */
-const KINDS = {
-  errors: {
-    valid: ({ rate }) => inRange(rate, 0, 1),
-    usage: 'errors needs rate between 0 and 1',
-  },
-  latency: {
-    valid: ({ ms }) => inRange(ms, 1, 10000),
-    usage: 'latency needs ms between 1 and 10000',
-  },
-  block: {
-    valid: ({ ms }) => inRange(ms, 1, 2000),
-    usage: 'block needs ms between 1 and 2000',
-    start: ({ ms }) => {
-      const timer = setInterval(() => blockFor(ms), ms * 2);
-      return () => clearInterval(timer);
-    },
-  },
-  leak: {
-    valid: ({ target }) => inRange(target, 0.1, 0.95),
-    usage: 'leak needs target (share of the heap limit) between 0.1 and 0.95',
-    start: ({ target }) => {
-      const kept = [];
-      const timer = setInterval(() => {
-        const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics();
-        if (used / limit < target) {
-          kept.push(new Array(125000).fill(kept.length)); // about 1 MB
-        }
-      }, 20);
-      return () => {
-        clearInterval(timer);
-        kept.length = 0;
-      };
-    },
-  },
-};
+function leakUpTo(target) {
+  const kept = [];
+  const timer = setInterval(() => {
+    const { used_heap_size: used, heap_size_limit: limit } = v8.getHeapStatistics();
+    if (used / limit < target) {
+      kept.push(new Array(125000).fill(kept.length)); // about 1 MB
+    }
+  }, 20);
+  return () => {
+    clearInterval(timer);
+    kept.length = 0;
+  };
+}
+
+/** Turns a request body into a fault, or explains what's wrong with it. */
+function parse(body) {
+  for (const [type, kind] of KINDS) {
+    if (body?.type === type) {
+      const { setting, min, max } = kind;
+      const value = body[setting];
+      const valid = Number.isFinite(value) && value >= min && value <= max;
+      return valid
+        ? { fault: { type, setting, value, start: kind.start } }
+        : { error: `${type} needs ${setting} between ${min} and ${max}` };
+    }
+  }
+  return { error: `type must be one of ${[...KINDS.keys()].join(', ')}` };
+}
 
 function createFaults({ logger }) {
-  let active = {};
-  let stops = [];
+  let active = null;
+  let stop = null;
 
   const clear = () => {
-    stops.forEach((stop) => stop());
-    stops = [];
-    active = {};
+    stop?.();
+    stop = null;
+    active = null;
   };
+  const describe = () => (active ? { type: active.type, value: active.value } : {});
 
   const router = express.Router();
-  router.get('/', (req, res) => res.json(active));
+  router.get('/', (req, res) => res.json(describe()));
   router.post('/', (req, res) => {
-    const { type, ...settings } = req.body || {};
-    const kind = Object.hasOwn(KINDS, type) ? KINDS[type] : null;
-    if (!kind || !kind.valid(settings)) {
-      const error = kind ? kind.usage : `type must be one of ${Object.keys(KINDS).join(', ')}`;
+    const { fault, error } = parse(req.body);
+    if (error) {
       return res.status(400).json({ error });
     }
     clear();
-    active = { [type]: settings };
-    if (kind.start) {
-      stops.push(kind.start(settings));
-    }
-    logger.warn('fault injected', { fault: type, ...settings });
-    return res.status(201).json(active);
+    active = fault;
+    stop = fault.start?.(fault.value);
+    logger.warn('fault injected', { fault: fault.type });
+    return res.status(201).json(describe());
   });
   router.delete('/', (req, res) => {
     clear();
@@ -84,10 +93,10 @@ function createFaults({ logger }) {
   });
 
   const apply = async (req, res, next) => {
-    if (active.latency) {
-      await sleep(active.latency.ms);
+    if (active?.type === 'latency') {
+      await sleep(active.value);
     }
-    if (active.errors && Math.random() < active.errors.rate) {
+    if (active?.type === 'errors' && Math.random() < active.value) {
       return res.status(500).json({ error: 'injected failure' });
     }
     return next();

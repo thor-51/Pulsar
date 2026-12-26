@@ -72,7 +72,7 @@ describe('fault injection', () => {
     const faults = `${service.url}/faults`;
     await post(faults, { type: 'block', ms: 5 });
     await post(faults, { type: 'leak', target: 0.1 });
-    expect(await (await fetch(faults)).json()).toEqual({ leak: { target: 0.1 } });
+    expect(await (await fetch(faults)).json()).toEqual({ type: 'leak', value: 0.1 });
     await fetch(faults, { method: 'DELETE' });
     expect(await (await fetch(faults)).json()).toEqual({});
     await service.stop();
