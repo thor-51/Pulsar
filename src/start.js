@@ -15,8 +15,10 @@ const config = loadConfig();
 const tracing = startTracing({ service: name, ...config });
 
 // Loaded after tracing has started, so express and http get instrumented.
+const { installLookup } = require('./dns');
 const { createService } = require('./service');
 const routes = name === 'incidents' ? require('./incidents') : require(`./services/${name}`);
+installLookup();
 const service = createService({ name, config, routes });
 
 let exiting = false;

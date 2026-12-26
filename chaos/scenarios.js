@@ -49,6 +49,8 @@ module.exports = [
     name: 'Orders goes down',
     ...stop('orders'),
     expect: [...alert('ServiceDown', 'orders'), ...alert('AvailabilityBudgetBurn', 'gateway')],
+    // Until DNS admits the container is gone, requests wait for the full timeout.
+    allow: alert('LatencyBudgetBurn', 'gateway'),
     culprit: 'orders',
   },
   {

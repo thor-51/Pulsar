@@ -72,7 +72,8 @@ function originOfDelay(spans) {
     if (span.kind === 'SERVER') {
       add(span.service, span.ms - inChildren);
     } else {
-      add(span.children[0]?.service ?? span.peer, span.ms - inChildren);
+      const callee = span.children.find(({ kind }) => kind === 'SERVER');
+      add(callee?.service ?? span.peer, span.ms - inChildren);
     }
   }
   const [worst] = [...spent].sort((a, b) => b[1] - a[1]);

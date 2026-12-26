@@ -55,6 +55,15 @@ describe('originOfDelay', () => {
     expect(originOfDelay(chain(slow))).toBe('orders');
   });
 
+  it('blames a service that never answered, even if the HTTP client left no span', () => {
+    const spans = [
+      span('g', null, 'gateway', 'SERVER', 2001, failed),
+      span('call', 'g', 'gateway', 'CLIENT', 2000, { ...failed, peer: 'orders' }),
+    ];
+    expect(originOfDelay(spans)).toBe('orders');
+    expect(originOfError(spans)).toBe('orders');
+  });
+
   it('copes with an empty trace', () => {
     expect(originOfDelay([])).toBeNull();
   });
