@@ -75,7 +75,7 @@ jobs:
       - name: Start the stack
         run: npm run chaos:up
       - name: Break it seven ways
-        run: npm run chaos
+        run: mkdir -p chaos/results && npm run -s chaos > chaos/results/report.md
       - name: Publish the report
         if: always()
         run: cat chaos/results/report.md >> "$GITHUB_STEP_SUMMARY" || true

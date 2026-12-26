@@ -4,8 +4,9 @@
  * Breaks the running stack in every way listed in scenarios.js and checks what an on-call
  * engineer would have seen: the right alerts, no false ones, the right culprit, and an
  * all-clear afterwards. Exits non-zero if any of that is wrong.
+ *
+ * Progress goes to stderr and the finished report, in Markdown, to stdout.
  */
-const fs = require('fs');
 const scenarios = require('./scenarios');
 const { checks } = require('./checks');
 const { startLoad } = require('./load');
@@ -17,7 +18,7 @@ const DETECT_MS = 45000;
 const SETTLE_MS = 6000;
 const CLEAR_MS = 120000;
 
-const say = (text) => process.stdout.write(`${text}\n`);
+const say = (text) => process.stderr.write(`${text}\n`);
 const seconds = (ms) => Math.round(ms / 100) / 10;
 const nameOf = (incident) => `${incident.alertname}/${incident.service}`;
 
@@ -175,10 +176,7 @@ async function main() {
   }
   load.stop();
 
-  const report = { baseline, scenarios: results, checks: checked };
-  fs.mkdirSync('chaos/results', { recursive: true });
-  fs.writeFileSync('chaos/results/report.json', JSON.stringify(report, null, 2));
-  fs.writeFileSync('chaos/results/report.md', toMarkdown(report));
+  process.stdout.write(`\n${toMarkdown({ baseline, scenarios: results, checks: checked })}`);
   const failed =
     baseline.problems.length > 0 ||
     results.some(({ problems }) => problems.length > 0) ||

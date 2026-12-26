@@ -1,11 +1,11 @@
 'use strict';
 
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const { URLS, request } = require('./clients');
 
-const COMPOSE = 'docker compose -f docker-compose.yml -f docker-compose.chaos.yml';
-const STOP = process.env.CHAOS_STOP || `${COMPOSE} stop -t 2`;
-const START = process.env.CHAOS_START || `${COMPOSE} start`;
+const FILES = ['-f', 'docker-compose.yml', '-f', 'docker-compose.chaos.yml'];
+const compose = (...args) =>
+  execFileSync('docker', ['compose', ...FILES, ...args], { stdio: 'pipe' });
 
 const inject = (service, body) => ({
   target: service,
@@ -14,8 +14,8 @@ const inject = (service, body) => ({
 });
 const stop = (service) => ({
   target: service,
-  break: async () => execSync(`${STOP} ${service}`, { stdio: 'pipe' }),
-  fix: async () => execSync(`${START} ${service}`, { stdio: 'pipe' }),
+  break: async () => compose('stop', '-t', '2', service),
+  fix: async () => compose('start', service),
 });
 
 const alert = (alertname, ...services) => services.map((service) => `${alertname}/${service}`);
